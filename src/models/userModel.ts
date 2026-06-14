@@ -1,9 +1,40 @@
-import mongoose from "mongoose";
+import dynamoose from 'dynamoose';
+import { Item } from 'dynamoose/dist/Item.js';
 
-const userSchema = new mongoose.Schema ({
-    username: String,
-    email: String,
-    password: String
-})
+export class UserItem extends Item {
+  id!: string;
+  username!: string;
+  email!: string;
+  password!: string;
+}
 
-export const User = mongoose.model("User", userSchema)
+const userSchema = new dynamoose.Schema({
+  id: {
+    type: String,
+    hashKey: true,
+    default: () => globalThis.crypto.randomUUID(),
+  },
+  username: {
+    type: String,
+    required: true,
+  },
+  email: {
+    type: String,
+    required: true,
+    index: {
+      name: 'emailIndex',
+      type: 'global',
+    },
+  },
+  password: {
+    type: String,
+    required: true,
+  },
+});
+
+export const User = dynamoose.model<UserItem>('User', userSchema, {
+  tableName: process.env.USERS_TABLE ?? 'User',
+  create: false,
+  update: false,
+  waitForActive: false,
+});

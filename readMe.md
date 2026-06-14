@@ -1,331 +1,271 @@
-# Task API con JWT in chiaro, MongoDB e Swagger
+# JWT Task Service con Express, Dynamoose e Serverless
 
-API REST sviluppata in TypeScript con Express e MongoDB per la gestione di utenti e task.
+API REST in TypeScript per registrazione/login utenti e gestione task con JWT.
 
-Il progetto include:
-
-- autenticazione con JWT
-- CRUD task
-- validazioni input con express-validator
-- documentazione OpenAPI/Swagger
-- linting, formattazione e test con coverage
-
-## Panoramica Funzionale
-
-- Registrazione e login utente
-- Generazione token JWT in fase di login
-- Operazioni task generali e task per utente autenticato
-- Controlli di autorizzazione sulla proprietà delle task
-- Eliminazione account utente con cancellazione task associate
-- Documentazione interattiva API su Swagger UI
-
-## Tecnologie Utilizzate
-
-### Runtime e linguaggio
-
-- Node.js
-- TypeScript
-- ESM (package.json con type: module)
-
-### Backend
+Il progetto usa:
 
 - Express 5
-- Mongoose
-- dotenv
-- jsonwebtoken
-- express-validator
+- Dynamoose su DynamoDB
+- JWT per autenticazione
+- express-validator per validazioni
+- Swagger UI per documentazione
+- Serverless Framework con Lambda, HTTP API, DynamoDB e Lambda Layer
 
-### Documentazione API
+## Architettura
 
-- swagger-jsdoc
-- swagger-ui-express
+- `src/app.ts`: definisce l'app Express, middleware, Swagger e rotte.
+- `src/server.ts`: avvio locale con `app.listen`.
+- `src/lambda.ts`: handler AWS Lambda tramite `serverless-http`.
+- `src/models/userModel.ts`: model Dynamoose `User`.
+- `src/models/taskModel.ts`: model Dynamoose `Task`.
+- `src/routes/authRoutes.ts`: rotte auth/account.
+- `src/routes/taskRoutes.ts`: rotte task.
+- `src/auth/*.ts`: register, login, delete account.
+- `src/controllers/taskController.ts`: CRUD task.
+- `src/middleware/*.ts`: JWT e validazioni.
+- `serverless.ts`: configurazione Serverless per layer e funzioni.
+- `layer/nodejs/package.json`: dipendenze runtime da pubblicare nel Lambda Layer.
+- `swagger.ts`: configurazione OpenAPI/Swagger.
 
-### Qualità, test e tooling
+## DynamoDB e Dynamoose
 
-- ESLint (flat config)
-- Prettier
-- Jest 29
-- ts-jest
+Non esiste una `connect` come con MongoDB/Mongoose.
 
-## Architettura Progetto
+Dynamoose usa internamente AWS SDK. In AWS Lambda, region e credenziali vengono fornite dal runtime e dal ruolo IAM creato da Serverless.
 
-Struttura principale:
+I nomi tabella arrivano da variabili ambiente:
 
-- src/server.ts: bootstrap server, connessione DB, middleware globali, mount rotte
-- src/config.ts: lettura variabile JWT_SECRET
-- src/routes/authRoutes.ts: rotte autenticazione e account
-- src/routes/taskRoutes.ts: rotte task
-- src/auth/\*.ts: logica auth (register, login, delete account)
-- src/controllers/taskController.ts: logica CRUD task
-- src/middleware/authMiddleware.ts: verifica JWT + validazioni auth
-- src/middleware/taskMiddleware.ts: validazioni task
-- src/models/userModel.ts: schema utente
-- src/models/taskModel.ts: schema task
-- swagger.ts: configurazione OpenAPI/Swagger
-- test/sum.test.ts: test di esempio con Jest
-
-## Prerequisiti
-
-- Node.js 18+ consigliato
-- npm
-- MongoDB in locale in ascolto su:
-  - mongodb://127.0.0.1:27017/tasks_jwt
-
-## Installazione
-
-1. Installa dipendenze:
-
-```bash
-npm install
+```ts
+USERS_TABLE;
+TASKS_TABLE;
 ```
 
-2. Crea il file .env in root progetto:
+Queste variabili sono impostate in `serverless.ts`.
+
+## Tabelle DynamoDB
+
+Serverless crea:
+
+- tabella users: `${service}-users-${stage}`
+- tabella tasks: `${service}-tasks-${stage}`
+
+Indici:
+
+- `emailIndex` su `User.email`, usato per register/login.
+- `userIndex` su `Task.user`, usato per recuperare le task dell'utente.
+
+Le tabelle usano `PAY_PER_REQUEST`.
+
+## Variabili Ambiente
+
+Per sviluppo locale e deploy serve almeno:
 
 ```env
 JWT_SECRET=una_chiave_super_segreta
 ```
 
-3. Avvia il progetto:
+In deploy, `USERS_TABLE` e `TASKS_TABLE` sono passate automaticamente da Serverless.
+
+## Installazione
+
+```bash
+npm install
+```
+
+## Avvio Locale
 
 ```bash
 npm run start
 ```
 
-Questo script compila TypeScript (dist/) e avvia il server su porta 3000.
+Lo script compila TypeScript e avvia Express su:
 
-## Documentazione Swagger
+```txt
+http://localhost:3000
+```
 
-Una volta avviato il server:
+Swagger UI:
 
-- Swagger UI: http://localhost:3000/api-docs
+```txt
+http://localhost:3000/api-docs
+```
 
-La documentazione viene generata dai commenti JSDoc presenti in src/routes.
+Nota: per usare davvero DynamoDB in locale serve configurare un ambiente DynamoDB/LocalStack o puntare ad AWS con credenziali valide. Il progetto e' pensato principalmente per deploy Serverless su AWS.
 
-## Autenticazione e Sicurezza
+## Serverless: Layer e Funzioni
 
-Autenticazione tramite JWT.
+Il progetto usa `serverless.ts` con due modalita:
 
-Dettaglio importante del progetto attuale:
+- `DEPLOY=layer`: pubblica il Lambda Layer con le dipendenze runtime.
+- `DEPLOY=functions`: pubblica la Lambda, API Gateway, DynamoDB e IAM.
 
-- il token viene passato come query parameter, non come header Authorization
-- formato richiesto:
-  - ?token=<jwt>
+### Preparare il Layer
 
-Le rotte protette verificano:
+```bash
+npm run prepare:layer
+```
 
-- presenza token
-- validità firma JWT con JWT_SECRET
-- associazione utente decodificato a req.user
+Installa le dipendenze runtime dentro:
 
-## Rotte API
+```txt
+layer/nodejs/node_modules
+```
 
-Base URL:
+### Package Layer senza Deploy
 
-- http://localhost:3000
+```bash
+npm run package:layer
+```
 
-### Auth
+### Deploy Layer
 
-1. POST /auth/register
+```bash
+npm run deploy:layer
+```
 
-- Descrizione: registra un nuovo utente
-- Body richiesto:
-  - username: string non vuota
-  - email: formato email valido
-  - password: almeno 6 caratteri
-- Risposte principali:
-  - 201 utente creato
-  - 400 validazione fallita o email già registrata
-  - 500 errore server
+AWS crea una versione del layer. La Lambda deve poi usare quella versione tramite `LAYER_VERSION`.
 
-2. POST /auth/login
+### Package Funzioni senza Deploy
 
-- Descrizione: login utente e ritorno token JWT
-- Body richiesto:
-  - email: formato email valido
-  - password: almeno 6 caratteri
-- Risposte principali:
-  - 200 token restituito
-  - 400 email non trovata o password errata
-  - 500 errore server
+```bash
+npm run package:functions:dev
+```
 
-3. DELETE /auth/delete?token=<jwt>
+### Deploy Funzioni
 
-- Descrizione: elimina utente autenticato e tutte le sue task
-- Risposte principali:
-  - 200 utente eliminato
-  - 401 token mancante/non valido
-  - 404 utente non trovato
-  - 500 errore server
+```bash
+npm run deploy:functions:dev
+```
 
-### Tasks
+Questo deploy crea/aggiorna:
 
-1. GET /tasks
+- Lambda
+- HTTP API Gateway
+- tabelle DynamoDB
+- indici DynamoDB
+- ruolo IAM
+- variabili ambiente
+- collegamento al Lambda Layer
 
-- Descrizione: restituisce tutte le task nel database
-- Autenticazione: non richiesta
-- Risposte principali:
-  - 200 lista task
-  - 500 errore server
+Se il layer pubblicato non e' la versione `1`, cambia `LAYER_VERSION` nello script o lancia manualmente:
 
-2. GET /tasks/me?token=<jwt>
+```bash
+cross-env DEPLOY=functions LAYER_VERSION=2 serverless deploy --stage dev
+```
 
-- Descrizione: restituisce solo task dell'utente autenticato
-- Autenticazione: richiesta
-- Risposte principali:
-  - 200 lista task utente
-  - 401 token mancante/non valido
-  - 500 errore server
+## Flusso Deploy Consigliato
 
-3. POST /tasks?token=<jwt>
+Prima pubblicazione:
 
-- Descrizione: crea una nuova task per utente autenticato
-- Autenticazione: richiesta
-- Body richiesto:
-  - title: string non vuota
-  - completed: boolean
-- Risposte principali:
-  - 201 task creata
-  - 400 validazione fallita
-  - 401 token mancante/non valido
-  - 500 errore server
+```bash
+npm run deploy:layer
+npm run deploy:functions:dev
+```
 
-4. PATCH /tasks/:id?token=<jwt>
+Se cambi solo codice applicativo:
 
-- Descrizione: aggiornamento parziale task
-- Autenticazione: richiesta
-- Controlli:
-  - task esistente
-  - proprietà task (owner check)
-  - validazione body con middleware task
-- Risposte principali:
-  - 200 task aggiornata
-  - 400 validazione fallita
-  - 401 token mancante/non valido
-  - 403 task non di proprietà
-  - 404 task non trovata
-  - 500 errore server
+```bash
+npm run deploy:functions:dev
+```
 
-5. PUT /tasks/:id?token=<jwt>
+Se cambi dipendenze runtime:
 
-- Descrizione: aggiornamento completo task
-- Autenticazione: richiesta
-- Controlli:
-  - task esistente
-  - proprietà task (owner check)
-  - validazione body con middleware task
-- Risposte principali:
-  - 200 task aggiornata
-  - 400 campi non validi
-  - 401 token mancante/non valido
-  - 403 task non di proprietà
-  - 404 task non trovata
-  - 500 errore server
-
-6. DELETE /tasks/:id?token=<jwt>
-
-- Descrizione: elimina task per id
-- Autenticazione: richiesta
-- Controlli:
-  - task esistente
-  - proprietà task (owner check)
-- Risposte principali:
-  - 200 task eliminata
-  - 401 token mancante/non valido
-  - 403 task non di proprietà
-  - 404 task non trovata
-  - 500 errore server
-
-## Controlli e Validazioni Implementate
-
-### Validazioni input
-
-Auth:
-
-- validateRegister:
-  - email valida
-  - password minima 6 caratteri
-  - username non vuoto
-- validateLogin:
-  - email valida
-  - password minima 6 caratteri
-
-Task:
-
-- validateTasks:
-  - title stringa non vuota
-  - completed boolean
-
-### Controlli autorizzativi
-
-- verifyJWT su rotte protette
-- confronto ownership task.user con req.user.\_id in update/delete
-
-### Gestione errori globale
-
-- Middleware errore globale: ritorna 500 con messaggio standard
-- Middleware catch-all 404: rotta non trovata
-
-## Modello Dati
-
-### User
-
-- username: String
-- email: String
-- password: String
-
-### Task
-
-- title: String
-- completed: Boolean (default false)
-- user: ObjectId (ref User)
+```bash
+npm run deploy:layer
+npm run deploy:functions:dev
+```
 
 ## Script Disponibili
 
-- npm run start
-  - compila TypeScript e avvia server da dist
-- npm run test
-  - esegue test Jest
-- npm run lint
-  - ESLint + Prettier check
-- npm run format
-  - formatta il codice con Prettier
-- npm run validate
-  - lint + format check + test
+- `npm run build`: compila TypeScript in `dist`.
+- `npm run start`: build + avvio locale.
+- `npm run prepare:layer`: installa dipendenze runtime nel layer.
+- `npm run package:layer`: crea package locale del layer.
+- `npm run package:functions:dev`: crea package locale delle funzioni dev.
+- `npm run deploy:layer`: deploy del Lambda Layer.
+- `npm run deploy:functions:dev`: deploy Lambda/API/DynamoDB su stage dev.
+- `npm run deploy`: alias di `deploy:functions:dev`.
+- `npm run remove:layer`: rimuove stack layer.
+- `npm run remove:functions:dev`: rimuove stack funzioni dev.
+- `npm run remove`: alias di `remove:functions:dev`.
+- `npm run lint`: ESLint + Prettier check.
+- `npm run format`: formatta con Prettier.
+- `npm run test`: esegue Jest.
+- `npm run validate`: lint + format check + test.
 
-## Test e Coverage
+## Autenticazione
 
-- Framework test: Jest con ts-jest
-- Ambiente test: node
-- Coverage attiva in cartella coverage/
-- Test presente:
-  - somma funzione di esempio in src/sum.ts con test in test/sum.test.ts
+Il login genera un JWT firmato con `JWT_SECRET`.
 
-## Configurazioni Principali
+Le rotte protette leggono il token da query parameter:
 
-- tsconfig.json
-  - output in dist/
-  - module nodenext
-  - strict mode abilitato
-- tsconfig.jest.json
-  - override module commonjs per compatibilità Jest
-- jest.config.cjs
-  - preset ts-jest
-  - transform TypeScript con ts-jest
-- eslint.config.ts
-  - flat config ESLint
-  - regole TypeScript consigliate
-  - integrazione con Prettier
+```txt
+?token=<jwt>
+```
 
-## Note Tecniche Importanti
+Esempio:
 
-- La connessione MongoDB è attualmente hardcoded in src/server.ts.
-- Le password sono salvate in chiaro (nessun hashing). In produzione è obbligatorio usare bcrypt o Argon2.
-- Il token JWT è letto da query parameter (?token=...), approccio utile per esercitazione ma meno sicuro dell'header Authorization: Bearer.
+```txt
+GET /tasks/me?token=<jwt>
+```
+
+Nota: per produzione e' preferibile usare header:
+
+```txt
+Authorization: Bearer <jwt>
+```
+
+## Rotte API
+
+Base locale:
+
+```txt
+http://localhost:3000
+```
+
+### Auth
+
+- `POST /auth/register`: registra un utente.
+- `POST /auth/login`: effettua login e restituisce token JWT.
+- `DELETE /auth/delete?token=<jwt>`: elimina utente autenticato e relative task.
+
+### Tasks
+
+- `GET /tasks`: lista tutte le task.
+- `GET /tasks/me?token=<jwt>`: lista task dell'utente autenticato.
+- `POST /tasks?token=<jwt>`: crea task.
+- `PATCH /tasks/:id?token=<jwt>`: aggiorna parzialmente task.
+- `PUT /tasks/:id?token=<jwt>`: aggiorna completamente task.
+- `DELETE /tasks/:id?token=<jwt>`: elimina task.
+
+## Modelli Dati
+
+### User
+
+- `id`: string UUID, hash key.
+- `username`: string.
+- `email`: string, indicizzata con `emailIndex`.
+- `password`: string.
+
+### Task
+
+- `id`: string UUID, hash key.
+- `title`: string.
+- `completed`: boolean, default `false`.
+- `user`: string, id utente, indicizzato con `userIndex`.
+
+## Note Importanti
+
+- Le password sono ancora salvate in chiaro: per produzione usare bcrypt o Argon2.
+- Il token in query parameter e' comodo per esercizio, ma meno sicuro dell'header Authorization.
+- `serverless.ts` sostituisce `serverless.yml` per poter scegliere tra deploy layer e deploy funzioni via variabile `DEPLOY`.
+- `layer/nodejs/node_modules` non e' versionato: viene generato da `npm run prepare:layer`.
+- I test Jest attuali potrebbero non essere presenti: in quel caso `npm test` termina con `No tests found`.
 
 ## Possibili Miglioramenti
 
-- Hash password in fase di registrazione
-- Migrazione token da query a header Authorization
-- Uso variabili ambiente anche per URI MongoDB e porta
-- Aggiunta test di integrazione su rotte auth/task
-- Aggiunta rate limiting e helmet
+- Hash password in registrazione.
+- Passare JWT su header Authorization.
+- Aggiungere test di integrazione sulle rotte.
+- Aggiungere `helmet`, rate limiting e CORS configurato.
+- Automatizzare il recupero dell'ultima versione layer dopo `deploy:layer`.
