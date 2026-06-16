@@ -1,5 +1,5 @@
 import { type Request, type Response, type NextFunction } from 'express';
-import jwt from 'jsonwebtoken';
+import jwt, { type JwtPayload } from 'jsonwebtoken';
 import { JWT_SECRET } from '../config.js';
 import { body } from 'express-validator';
 
@@ -22,10 +22,14 @@ export const verifyJWT = (req: Request, res: Response, next: NextFunction) => {
       return res.status(401).json({ message: 'Nessun token fornito' });
     }
 
-    const decoded: any = jwt.verify(token, JWT_SECRET);
+    const decoded = jwt.verify(token, JWT_SECRET) as JwtPayload;
+
+    if (!decoded.id || typeof decoded.username !== 'string') {
+      return res.status(401).json({ message: 'Token non valido' });
+    }
 
     // Salva l'utente decodificato nella richiesta
-    req.user = { _id: decoded.id, username: decoded.username };
+    req.user = { _id: String(decoded.id), username: decoded.username };
 
     next();
   } catch (err) {

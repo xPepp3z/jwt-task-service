@@ -1,24 +1,41 @@
 import 'dotenv/config';
 import express, { type Request, type Response } from 'express';
-import mongoose from 'mongoose';
+import { Sequelize } from 'sequelize';
 import taskRoutes from './routes/taskRoutes.js';
 import authRoutes from './routes/authRoutes.js';
 import swaggerUi from 'swagger-ui-express';
 import swaggerSpec from '../swagger.js';
+import { initUserModel } from './models/userModel.js';
+import { initTaskModel } from './models/taskModel.js';
 
 const app = express();
 app.use(express.json());
 
-const main = async () => {
-  try {
-    await mongoose.connect('mongodb://127.0.0.1:27017/tasks_jwt');
-    console.log('Database avviato con successo');
-  } catch (error) {
-    console.log('Errore, database non avviato correttamente', error);
-  }
-};
+const databaseUrl = process.env.DATABASE_URL;
 
-main();
+export const sequelize = databaseUrl
+  ? new Sequelize(databaseUrl, {
+      dialect: 'mysql',
+      logging: process.env.DB_LOGGING === 'true' ? console.log : false,
+    })
+  : new Sequelize(
+      process.env.DB_NAME ?? 'tasks_jwt',
+      process.env.DB_USER ?? 'root',
+      process.env.DB_PASSWORD ?? '',
+      {
+        host: process.env.DB_HOST ?? '127.0.0.1',
+        port: Number(process.env.DB_PORT ?? 3306),
+        dialect: 'mysql',
+        logging: process.env.DB_LOGGING === 'true' ? console.log : false,
+      }
+    );
+
+const initializeDatabase = async () => {
+  initUserModel(sequelize);
+  initTaskModel(sequelize);
+  await sequelize.authenticate();
+  await sequelize.sync();
+};
 
 app.use((req, _res, next) => {
   console.log(`${req.method} ${req.url}`);
@@ -40,8 +57,19 @@ app.use((_req: Request, res: Response) => {
   res.status(404).json({ message: 'Nessuna rotta trovata' });
 });
 
-const PORT = 3000;
+const PORT = Number(process.env.PORT ?? 3000);
 
-app.listen(PORT, () => {
-  console.log('Server avviato con successo');
-});
+const startServer = async () => {
+  try {
+    await initializeDatabase();
+    console.log('Database avviato con successo');
+
+    app.listen(PORT, () => {
+      console.log('Server avviato con successo');
+    });
+  } catch (error) {
+    console.log('Errore, database non avviato correttamente', error);
+  }
+};
+
+startServer();
